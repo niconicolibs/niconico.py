@@ -20,9 +20,10 @@ import time
 from numbers import Real
 from pathlib import Path
 from typing import NoReturn, TypeVar
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import requests
+from pydantic import ValidationError
 from requests.cookies import RequestsCookieJar, get_cookie_header
 
 from niconico.base.client import BaseClient
@@ -41,6 +42,8 @@ from niconico.objects.video.watch import (
 from niconico.utils import is_niconico_https_url, sanitize_path_component
 
 _T = TypeVar("_T")
+_SAFE_WATCH_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,100}\Z")
+_NV_COMMENT_HOST = "public.nvcomment.nicovideo.jp"
 
 _INVALID_FFMPEG_TIMEOUT_MESSAGE = "ffmpeg_timeout must be None or a finite positive number"
 _WINDOWS_REPARSE_POINT_FLAG = 0x400
@@ -80,6 +83,82 @@ _SENSITIVE_CHILD_ENVIRONMENT_KEYS = {
     "NICONICO_TEST_EMAIL",
     "NICONICO_TEST_PASSWORD",
 }
+
+
+def _nested_json_object(value: object, *keys: str) -> dict[str, object] | None:
+    """Return a nested JSON object when every path component is an object."""
+    current = value
+    for key in keys:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current if isinstance(current, dict) else None
+
+
+def _watch_v4_lazy_parameters(payload: object) -> tuple[str, str, str] | None:
+    """Extract validated parameters for the Watch V4 lazy endpoint."""
+    watch_data = _nested_json_object(payload, "data", "response", "$watchV4", "data")
+    client = _nested_json_object(watch_data, "client")
+    lazy = _nested_json_object(watch_data, "lazy")
+    if client is None or lazy is None:
+        return None
+    watch_id = client.get("watchId")
+    action_track_id = client.get("watchTrackId")
+    auth_key = lazy.get("authKey")
+    if not (
+        isinstance(watch_id, str)
+        and _SAFE_WATCH_ID_RE.fullmatch(watch_id) is not None
+        and isinstance(action_track_id, str)
+        and isinstance(auth_key, str)
+        and watch_id
+        and action_track_id
+        and auth_key
+    ):
+        return None
+    return watch_id, action_track_id, auth_key
+
+
+def _watch_v4_lazy_response_data(payload: object) -> dict[str, object] | None:
+    """Validate the successful body returned by the Watch V4 lazy endpoint."""
+    meta = _nested_json_object(payload, "meta")
+    if meta is None or meta.get("status") != requests.codes.ok:
+        return None
+    return _nested_json_object(payload, "data")
+
+
+def _encoded_watch_id(watch_id: str) -> str:
+    """Validate and encode one Watch API video-ID path segment."""
+    if _SAFE_WATCH_ID_RE.fullmatch(watch_id) is None:
+        raise NicoAPIError(message="Refusing an invalid Watch API video ID.")
+    return quote(watch_id, safe="")
+
+
+def _watch_access_rights_url(watch_id: str, action_track_id: str, resource: str) -> str:
+    """Build a fixed-origin access-rights URL from untrusted Watch metadata."""
+    encoded_watch_id = _encoded_watch_id(watch_id)
+    query = urlencode({"actionTrackId": action_track_id})
+    return f"https://nvapi.nicovideo.jp/v1/watch/{encoded_watch_id}/access-rights/{resource}?{query}"
+
+
+def _nv_comment_threads_url(server: str) -> str:
+    """Return the canonical NV comment endpoint for an exact trusted origin."""
+    try:
+        parsed = urlsplit(server)
+        port = parsed.port
+    except ValueError as exc:
+        raise CommentAPIError(message="Refusing an untrusted comment server URL.") from exc
+    if not (
+        parsed.scheme == "https"
+        and parsed.hostname == _NV_COMMENT_HOST
+        and port in {None, 443}
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.path in {"", "/"}
+        and not parsed.query
+        and not parsed.fragment
+    ):
+        raise CommentAPIError(message="Refusing an untrusted comment server URL.")
+    return f"https://{_NV_COMMENT_HOST}/v1/threads"
 
 
 def _child_environment() -> dict[str, str]:
@@ -216,8 +295,7 @@ def _secure_ffmpeg_executable() -> str:
     major_version = int(match.group(1)) if match is not None else None
     has_safe_tls_backend = _has_hostname_verifying_tls_backend(version.stdout)
     if version.returncode != 0 or (
-        not has_safe_tls_backend
-        and (major_version is None or major_version < _MINIMUM_OPENSSL_SAFE_FFMPEG_MAJOR)
+        not has_safe_tls_backend and (major_version is None or major_version < _MINIMUM_OPENSSL_SAFE_FFMPEG_MAJOR)
     ):
         raise DownloadError(
             message=(
@@ -452,10 +530,7 @@ def _cookie_value_for_url(
             cookie.name != name
             or not isinstance(cookie_value, str)
             or not cookie_domain
-            or (
-                cookie_domain != "nicovideo.jp"
-                and not cookie_domain.endswith(".nicovideo.jp")
-            )
+            or (cookie_domain != "nicovideo.jp" and not cookie_domain.endswith(".nicovideo.jp"))
         ):
             continue
         isolated_jar = RequestsCookieJar()
@@ -477,9 +552,7 @@ def _validate_output_template(template: str, values: dict[str, str]) -> None:
         match = _OUTPUT_TEMPLATE_FIELD_RE.match(template, marker)
         if match is None or match.group("name") not in values:
             raise DownloadError(
-                message=(
-                    "Output templates may use only %% and plain %(field)s placeholders."
-                ),
+                message=("Output templates may use only %% and plain %(field)s placeholders."),
             )
         cursor = match.end()
 
@@ -556,9 +629,7 @@ class VideoWatchClient(BaseClient):
         if download_cookie is not None:
             if not download_cookie or not set(download_cookie) <= _COOKIE_VALUE_CHARACTERS:
                 raise DownloadError(message="Refusing an invalid download cookie.")
-            scoped_cookie = (
-                f"domand_bid={download_cookie}; Domain=.nicovideo.jp; Path=/; Secure"
-            )
+            scoped_cookie = f"domand_bid={download_cookie}; Domain=.nicovideo.jp; Path=/; Secure"
             command.extend(["-cookies", scoped_cookie])
         command.extend(
             [
@@ -577,6 +648,28 @@ class VideoWatchClient(BaseClient):
         )
         return command
 
+    def _get_watch_v4_lazy_data(self, payload: object) -> dict[str, object] | None:
+        """Fetch optional metadata moved to the Watch V4 lazy endpoint."""
+        parameters = _watch_v4_lazy_parameters(payload)
+        if parameters is None:
+            return None
+        watch_id, action_track_id, auth_key = parameters
+        try:
+            lazy_response = self.niconico.post(
+                f"https://nvapi.nicovideo.jp/v4/watch/lazy/{quote(watch_id, safe='')}",
+                json={"actionTrackId": action_track_id, "keyToken": auth_key},
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            return None
+        if lazy_response.status_code != requests.codes.ok:
+            return None
+        try:
+            lazy_payload = lazy_response.json()
+        except ValueError:
+            return None
+        return _watch_v4_lazy_response_data(lazy_payload)
+
     def get_watch_data(self, video_id: str) -> WatchData:
         """Get the watch data of a video.
 
@@ -586,14 +679,24 @@ class VideoWatchClient(BaseClient):
         Returns:
             WatchData | WatchResponseError: The watch data of the video if successful, WatchResponseError
         """
+        encoded_video_id = _encoded_watch_id(video_id)
         res = self.niconico.get(
-            f"https://www.nicovideo.jp/watch/{video_id}"
-            "?responseType=json&nvpcClientVersion=1",
+            f"https://www.nicovideo.jp/watch/{encoded_video_id}?responseType=json&nvpcClientVersion=1",
         )
+        payload = res.json()
         if res.status_code == requests.codes.ok:
-            res_cls_data = WatchAPIResponse[WatchAPIData](**res.json())
+            lazy_data = self._get_watch_v4_lazy_data(payload)
+            try:
+                res_cls_data = WatchAPIResponse[WatchAPIData].model_validate(
+                    payload,
+                    context={"watchV4LazyData": lazy_data},
+                )
+            except ValidationError:
+                if lazy_data is None:
+                    raise
+                res_cls_data = WatchAPIResponse[WatchAPIData].model_validate(payload)
             return res_cls_data.data.response
-        res_cls_error = WatchAPIResponse[WatchAPIErrorData](**res.json())
+        res_cls_error = WatchAPIResponse[WatchAPIErrorData].model_validate(payload)
         raise WatchAPIError(response=res_cls_error.data.response)
 
     def generate_action_track_id(self) -> str:
@@ -641,13 +744,17 @@ class VideoWatchClient(BaseClient):
         Returns:
             str | None: The HLS content URL of the video if successful, None otherwise.
         """
-        video_id = watch_data.client.watch_id
-        action_track_id = watch_data.client.watch_track_id
+        request_url = _watch_access_rights_url(
+            watch_data.client.watch_id,
+            watch_data.client.watch_track_id,
+            "hls",
+        )
         access_right_key = watch_data.media.domand.access_right_key
         res = self.niconico.post(
-            f"https://nvapi.nicovideo.jp/v1/watch/{video_id}/access-rights/hls?actionTrackId={action_track_id}",
+            request_url,
             json={"outputs": outputs},
             headers={"X-Access-Right-Key": access_right_key},
+            allow_redirects=False,
         )
         if res.status_code == requests.codes.created:
             res_cls = NvAPIResponse[AccessRightsData](**res.json())
@@ -667,12 +774,16 @@ class VideoWatchClient(BaseClient):
         """
         if not watch_data.media.domand.is_storyboard_available:
             return None
-        video_id = watch_data.client.watch_id
-        action_track_id = watch_data.client.watch_track_id
+        request_url = _watch_access_rights_url(
+            watch_data.client.watch_id,
+            watch_data.client.watch_track_id,
+            "storyboard",
+        )
         access_right_key = watch_data.media.domand.access_right_key
         res = self.niconico.post(
-            f"https://nvapi.nicovideo.jp/v1/watch/{video_id}/access-rights/storyboard?actionTrackId={action_track_id}",
+            request_url,
             headers={"X-Access-Right-Key": access_right_key},
+            allow_redirects=False,
         )
         if res.status_code == requests.codes.created:
             res_cls = NvAPIResponse[AccessRightsData](**res.json())
@@ -889,7 +1000,9 @@ class VideoWatchClient(BaseClient):
         Returns:
             str: The thread key of the video.
         """
-        res = self.niconico.get(f"https://nvapi.nicovideo.jp/v1/comment/keys/thread?videoId={video_id}")
+        encoded_video_id = _encoded_watch_id(video_id)
+        query = urlencode({"videoId": encoded_video_id})
+        res = self.niconico.get(f"https://nvapi.nicovideo.jp/v1/comment/keys/thread?{query}")
         if res.status_code == requests.codes.ok:
             res_cls = NvAPIResponse[ThreadKeyData](**res.json())
             if res_cls.data is not None:
@@ -922,12 +1035,11 @@ class VideoWatchClient(BaseClient):
             payload["additionals"] = {"when": when}
         if thread_key is not None:
             payload["threadKey"] = thread_key
-        comment_url = watch_data.comment.nv_comment.server.rstrip("/") + "/v1/threads"
-        if not is_niconico_https_url(comment_url):
-            raise CommentAPIError(message="Refusing an untrusted comment server URL.")
+        comment_url = _nv_comment_threads_url(watch_data.comment.nv_comment.server)
         res = self.niconico.post(
             comment_url,
             data=json.dumps(payload),
+            allow_redirects=False,
         )
         res_cls = NvCommentAPIResponse(**res.json())
         if res_cls.meta.status == requests.codes.ok:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Generic, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from niconico.objects.video import EssentialVideo
 
@@ -71,7 +71,7 @@ class WatchChannel(BaseModel):
     is_official_anime: bool = Field(..., alias="isOfficialAnime")
     is_display_ad_banner: bool = Field(..., alias="isDisplayAdBanner")
     thumbnail: WatchChannelThumbnail
-    viewer: WatchChannelViewer
+    viewer: WatchChannelViewer | None = None
 
 
 class WatchOwnerChannel(BaseModel):
@@ -321,8 +321,8 @@ class WatchOwner(BaseModel):
     icon_url: str = Field(..., alias="iconUrl")
     channel: WatchOwnerChannel | None
     live: WatchOwnerLive | None
-    is_videos_public: bool = Field(..., alias="isVideosPublic")
-    is_mylists_public: bool = Field(..., alias="isMylistsPublic")
+    is_videos_public: bool | None = Field(None, alias="isVideosPublic")
+    is_mylists_public: bool | None = Field(None, alias="isMylistsPublic")
     video_live_notice: None = Field(..., alias="videoLiveNotice")
     viewer: WatchOwnerViewer | None
 
@@ -549,7 +549,7 @@ class WatchViewer(BaseModel):
     nickname: str
     is_premium: bool = Field(..., alias="isPremium")
     allow_sensitive_contents: bool = Field(..., alias="allowSensitiveContents")
-    existence: WatchViewerExistence
+    existence: WatchViewerExistence | None = None
 
 
 class WatchVideoLive(BaseModel):
@@ -595,14 +595,340 @@ class WatchData(BaseModel):
 class WatchResponseError(BaseModel):
     """Data model of the error response of the watch API."""
 
-    is_custom_error: bool = Field(..., alias="isCustomError")
+    is_custom_error: bool = Field(default=False, alias="isCustomError")
     status_code: int = Field(..., alias="statusCode")
     error_code: str = Field(..., alias="errorCode")
-    reason_code: str | None = Field(..., alias="reasonCode")
-    deleted_message: str | None = Field(..., alias="deletedMessage")
-    community_link: str | None = Field(..., alias="communityLink")
-    publish_scheduled_at: str | None = Field(..., alias="publishScheduledAt")
-    data: None
+    reason_code: str | None = Field(None, alias="reasonCode")
+    deleted_message: str | None = Field(None, alias="deletedMessage")
+    community_link: str | None = Field(None, alias="communityLink")
+    publish_scheduled_at: str | None = Field(None, alias="publishScheduledAt")
+    data: None = None
+
+
+def _as_dict(value: object) -> dict[str, object]:
+    if isinstance(value, dict):
+        return value
+    return {}
+
+
+def _dict_list(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
+def _normalize_watch_v4_comment(value: object) -> dict[str, object]:
+    comment = _as_dict(value)
+    threads: list[dict[str, object]] = []
+    for source in _dict_list(comment.get("threads")):
+        thread = dict(source)
+        is_post_target = thread.get("isPostTarget", False)
+        is_easy = thread.get("forkLabel") == "easy"
+        thread.setdefault("isActive", True)
+        thread.setdefault("isDefaultPostTarget", bool(is_post_target))
+        thread.setdefault("isEasyCommentPostTarget", is_easy)
+        thread.setdefault("isLeafRequired", False)
+        thread.setdefault("isThreadkeyRequired", False)
+        thread.setdefault("threadkey", None)
+        thread.setdefault("hasNicoscript", False)
+        thread.setdefault("postkeyStatus", 0)
+        thread.setdefault("server", "")
+        threads.append(thread)
+
+    layers: list[dict[str, object]] = []
+    for source in _dict_list(comment.get("layers")):
+        layer = dict(source)
+        thread_ids = [
+            {
+                "id": component.get("threadId"),
+                "fork": component.get("fork"),
+                "forkLabel": component.get("forkLabel"),
+            }
+            for component in _dict_list(layer.get("components"))
+        ]
+        layer.setdefault("threadIds", thread_ids)
+        layers.append(layer)
+
+    ng = dict(_as_dict(comment.get("ng")))
+    ng.setdefault("channel", [])
+    return {**comment, "threads": threads, "layers": layers, "ng": ng}
+
+
+def _normalize_watch_v4_media(value: object) -> dict[str, object]:
+    media = _as_dict(value)
+    contents = _as_dict(media.get("contents"))
+    audios = [dict(audio) for audio in _dict_list(contents.get("audios"))]
+    quality_levels = [level for audio in audios if isinstance((level := audio.get("qualityLevel")), int)]
+    highest_audio_quality = max(quality_levels, default=0)
+    videos: list[dict[str, object]] = []
+    for source in _dict_list(contents.get("videos")):
+        video = dict(source)
+        video.setdefault("recommendedHighestAudioQualityLevel", highest_audio_quality)
+        videos.append(video)
+    return {
+        "domand": {
+            "videos": videos,
+            "audios": audios,
+            "isStoryboardAvailable": media.get("isStoryboardAvailable", False),
+            "accessRightKey": media.get("accessRightKey", ""),
+        },
+        "delivery": None,
+        "deliveryLegacy": None,
+    }
+
+
+def _normalize_watch_v4_owner(value: object) -> dict[str, object] | None:
+    metadata = _as_dict(value)
+    json_ld = _as_dict(metadata.get("jsonLd"))
+    source = _as_dict(json_ld.get("owner"))
+    owner_id = source.get("id")
+    if not isinstance(owner_id, (int, str)) or not str(owner_id).isdecimal():
+        return None
+    return {
+        "id": owner_id,
+        "nickname": source.get("name", ""),
+        "iconUrl": source.get("iconUrl", ""),
+        "channel": None,
+        "live": None,
+        "isVideosPublic": None,
+        "isMylistsPublic": None,
+        "videoLiveNotice": None,
+        "viewer": None,
+    }
+
+
+def _normalize_watch_v4_channel(value: object) -> dict[str, object] | None:
+    metadata = _as_dict(value)
+    json_ld = _as_dict(metadata.get("jsonLd"))
+    source = _as_dict(json_ld.get("owner"))
+    channel_id = source.get("id")
+    if source.get("type") != "channel" and not (isinstance(channel_id, str) and channel_id.startswith("ch")):
+        return None
+    if not isinstance(channel_id, str) or not channel_id:
+        return None
+    name = source.get("name")
+    icon_url = source.get("iconUrl")
+    return {
+        "id": channel_id,
+        "name": name if isinstance(name, str) else "",
+        "isOfficialAnime": False,
+        "isDisplayAdBanner": False,
+        "thumbnail": {
+            "url": icon_url if isinstance(icon_url, str) else "",
+            "smallUrl": None,
+        },
+        "viewer": None,
+    }
+
+
+def _normalize_watch_v4_owner_live(value: object) -> dict[str, object] | None:
+    source = _as_dict(value)
+    string_fields = ("id", "title", "url", "begunAt", "thumbnailUrl")
+    if any(not isinstance(source.get(field), str) for field in string_fields):
+        return None
+    return {
+        "id": source["id"],
+        "title": source["title"],
+        "url": source["url"],
+        "begunAt": source["begunAt"],
+        "isVideoLive": source.get("isVideoLive", True),
+        "videoLiveOnAirStartTime": source.get("videoLiveOnAirStartTime"),
+        "thumbnailUrl": source["thumbnailUrl"],
+        "flipThumbnailUrl": source.get("flipThumbnailUrl"),
+    }
+
+
+def _normalize_watch_v4_lazy_owner(
+    value: object,
+    fallback_owner: dict[str, object] | None,
+    fallback_channel: dict[str, object] | None,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    source = _as_dict(value)
+    if source.get("visibility") != "visible":
+        return fallback_owner, fallback_channel
+    if source.get("type") == "channel":
+        channel_id = source.get("id")
+        name = source.get("name")
+        if not isinstance(channel_id, str) or not isinstance(name, str):
+            return fallback_owner, fallback_channel
+        thumbnail = _as_dict(source.get("thumbnail"))
+        follow = _as_dict(source.get("follow"))
+        follow_fields = {"isFollowed", "isBookmarked", "token", "tokenTimestamp"}
+        viewer = {"follow": follow} if follow_fields <= follow.keys() else None
+        return None, {
+            "id": channel_id,
+            "name": name,
+            "isOfficialAnime": source.get("isOfficialAnime", False),
+            "isDisplayAdBanner": source.get("isDisplayAdBanner", False),
+            "thumbnail": {
+                "url": thumbnail.get("url", ""),
+                "smallUrl": thumbnail.get("smallUrl"),
+            },
+            "viewer": viewer,
+        }
+
+    owner_id = source.get("id")
+    if source.get("type") != "user" or not isinstance(owner_id, (int, str)):
+        return fallback_owner, fallback_channel
+    if not str(owner_id).isdecimal():
+        return fallback_owner, fallback_channel
+    icon = _as_dict(source.get("icon"))
+    owned_channel = _as_dict(source.get("ownedChannel"))
+    normalized_owned_channel = None
+    if all(isinstance(owned_channel.get(field), str) for field in ("id", "name", "url")):
+        normalized_owned_channel = {
+            "id": owned_channel["id"],
+            "name": owned_channel["name"],
+            "url": owned_channel["url"],
+        }
+    follow = _as_dict(source.get("follow"))
+    is_following = follow.get("isFollowing", follow.get("isFollowed"))
+    viewer = {"isFollowing": is_following} if isinstance(is_following, bool) else None
+    nickname = source.get("nickname")
+    icon_url = icon.get("url")
+    return {
+        "id": owner_id,
+        "nickname": nickname if isinstance(nickname, str) else "",
+        "iconUrl": icon_url if isinstance(icon_url, str) else "",
+        "channel": normalized_owned_channel,
+        "live": _normalize_watch_v4_owner_live(
+            source.get("currentLive") or source.get("upcomingVideoLive"),
+        ),
+        "isVideosPublic": None,
+        "isMylistsPublic": None,
+        "videoLiveNotice": None,
+        "viewer": viewer,
+    }, None
+
+
+def _normalize_watch_v4_payment(value: object) -> dict[str, object]:
+    payment = _as_dict(value)
+    ppv = _as_dict(payment.get("ppv"))
+    admission = _as_dict(payment.get("admission"))
+    continuation = _as_dict(payment.get("continuationBenefit"))
+    premium = _as_dict(payment.get("premium"))
+    return {
+        "video": {
+            "isPpv": ppv.get("isEnabled", False),
+            "isAdmission": admission.get("isEnabled", False),
+            "isContinuationBenefit": continuation.get("isEnabled", False),
+            "isPremium": premium.get("isEnabled", False),
+            "watchableUserType": payment.get("watchableUserType", "all"),
+            "commentableUserType": payment.get("commentableUserType", "all"),
+            "billingType": payment.get("billingType", "free"),
+        },
+        "preview": {
+            "ppv": {"isEnabled": ppv.get("showPromotion", False)},
+            "admission": {"isEnabled": admission.get("showPromotion", False)},
+            "continuationBenefit": {
+                "isEnabled": continuation.get("showPromotion", False),
+            },
+            "premium": {"isEnabled": premium.get("showPromotion", False)},
+        },
+    }
+
+
+def _normalize_watch_v4_tags(value: object) -> dict[str, object]:
+    tags = dict(_as_dict(value))
+    items: list[dict[str, object]] = []
+    for source in _dict_list(tags.get("items")):
+        item = dict(source)
+        item.setdefault("isCategory", False)
+        item.setdefault("isCategoryCandidate", False)
+        item.setdefault("isNicodicArticleExists", False)
+        items.append(item)
+    tags["items"] = items
+    tags.setdefault(
+        "edit",
+        {"isEditable": False, "uneditableReason": None, "editKey": None},
+    )
+    tags.setdefault("viewer", None)
+    return tags
+
+
+def _normalize_watch_v4_video(
+    value: object,
+    payment_value: object,
+    viewer_value: object,
+) -> dict[str, object]:
+    video = dict(_as_dict(value))
+    permission = _as_dict(video.get("permission"))
+    thumbnail = _as_dict(video.get("thumbnail"))
+    payment = _as_dict(payment_value)
+    viewer = _as_dict(viewer_value)
+    video.update(permission)
+    video["thumbnail"] = {
+        **thumbnail,
+        "url": thumbnail.get("url", thumbnail.get("normal", "")),
+        "middleUrl": thumbnail.get("middleUrl", thumbnail.get("middle")),
+        "largeUrl": thumbnail.get("largeUrl", thumbnail.get("large")),
+    }
+    video["rating"] = permission.get("rating", {"isAdult": False})
+    video.setdefault("isNoBanner", False)
+    video["viewer"] = (
+        {
+            "isOwner": video.get("isOwnedByViewer", False),
+            "like": {"isLiked": video.get("isLikedByViewer", False), "count": None},
+        }
+        if viewer
+        else None
+    )
+    video["watchableUserTypeForPayment"] = payment.get("watchableUserType", "all")
+    video["commentableUserTypeForPayment"] = payment.get("commentableUserType", "all")
+    return video
+
+
+def _normalize_watch_v4_response(value: object, lazy_value: object = None) -> object:
+    response = _as_dict(value)
+    watch_v4 = _as_dict(response.get("$watchV4"))
+    source = _as_dict(watch_v4.get("data"))
+    if not source:
+        return value
+
+    lazy = _as_dict(lazy_value)
+    payment_source = source.get("payment")
+    viewer_source = source.get("viewer")
+    system = dict(_as_dict(source.get("system")))
+    system.setdefault("isPeakTime", False)
+    viewer = dict(_as_dict(viewer_source)) or None
+    if viewer is not None:
+        viewer.setdefault("existence", None)
+    owner, channel = _normalize_watch_v4_lazy_owner(
+        lazy.get("owner"),
+        _normalize_watch_v4_owner(source.get("metadata")),
+        _normalize_watch_v4_channel(source.get("metadata")),
+    )
+    lazy_ranking = _as_dict(lazy.get("ranking"))
+
+    return {
+        "ads": None,
+        "category": None,
+        "channel": channel,
+        "client": source.get("client"),
+        "comment": _normalize_watch_v4_comment(source.get("comment")),
+        "community": None,
+        "easyComment": {"phrases": []},
+        "external": None,
+        "genre": source.get("genre"),
+        "marquee": None,
+        "media": _normalize_watch_v4_media(source.get("media")),
+        "okReason": source.get("okReason", ""),
+        "owner": owner,
+        "payment": _normalize_watch_v4_payment(payment_source),
+        "pcWatchPage": None,
+        "player": source.get("player"),
+        "ppv": None,
+        "ranking": {"genre": None, "popularTag": [], "teiban": lazy_ranking.get("teiban")},
+        "series": lazy.get("series"),
+        "smartphone": None,
+        "system": system,
+        "tag": _normalize_watch_v4_tags(source.get("tags")),
+        "video": _normalize_watch_v4_video(source.get("video"), payment_source, viewer_source),
+        "videoAds": source.get("videoAds"),
+        "videoLive": source.get("videoLive"),
+        "viewer": viewer,
+        "waku": lazy.get("waku"),
+    }
 
 
 class WatchAPIData(BaseModel):
@@ -611,6 +937,13 @@ class WatchAPIData(BaseModel):
     metadata: WatchPageMetadata
     google_tag_manager: Any | None = Field(..., alias="googleTagManager")
     response: WatchData
+
+    @field_validator("response", mode="before")
+    @classmethod
+    def normalize_v4_response(cls, value: object, info: ValidationInfo) -> object:
+        """Normalize the current Watch V4 payload to the stable public model."""
+        context = _as_dict(info.context)
+        return _normalize_watch_v4_response(value, context.get("watchV4LazyData"))
 
 
 class WatchAPIErrorData(BaseModel):

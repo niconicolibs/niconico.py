@@ -1,0 +1,295 @@
+{
+  "meta": {
+    "status": 200,
+    "code": "HTTP_200"
+  },
+  "data": {
+    "metadata": {
+      "title": "Watch V4 fixture",
+      "metaTags": [],
+      "linkTags": [],
+      "jsonLds": []
+    },
+    "googleTagManager": null,
+    "response": {
+      "$watchV4": {
+        "data": {
+          "client": {
+            "nicosid": "fixture-nicosid",
+            "watchId": "sm9",
+            "watchTrackId": "fixture-track-id"
+          },
+          "lazy": {
+            "authKey": "fixture-lazy-key"
+          },
+          "comment": {
+            "threads": [
+              {
+                "id": 1173108780,
+                "fork": 1,
+                "forkLabel": "owner",
+                "videoId": "sm9",
+                "isPostTarget": false,
+                "isOwnerThread": true,
+                "is184Forced": false,
+                "label": "owner",
+                "postNgReason": null,
+                "syncBufferTime": 300
+              },
+              {
+                "id": 1173108780,
+                "fork": 0,
+                "forkLabel": "main",
+                "videoId": "sm9",
+                "isPostTarget": true,
+                "isOwnerThread": false,
+                "is184Forced": false,
+                "label": "default",
+                "postNgReason": null,
+                "syncBufferTime": 300
+              },
+              {
+                "id": 1173108780,
+                "fork": 2,
+                "forkLabel": "easy",
+                "videoId": "sm9",
+                "isPostTarget": false,
+                "isOwnerThread": false,
+                "is184Forced": false,
+                "label": "easy",
+                "postNgReason": null,
+                "syncBufferTime": 300
+              }
+            ],
+            "layers": [
+              {
+                "index": 0,
+                "isTranslucent": false,
+                "components": [
+                  {
+                    "threadId": 1173108780,
+                    "fork": 1,
+                    "forkLabel": "owner"
+                  }
+                ]
+              },
+              {
+                "index": 1,
+                "isTranslucent": false,
+                "components": [
+                  {
+                    "threadId": 1173108780,
+                    "fork": 0,
+                    "forkLabel": "main"
+                  },
+                  {
+                    "threadId": 1173108780,
+                    "fork": 2,
+                    "forkLabel": "easy"
+                  }
+                ]
+              }
+            ],
+            "ng": {
+              "ngScore": {
+                "isDisabled": false
+              },
+              "owner": [],
+              "viewer": null
+            },
+            "isAttentionRequired": false,
+            "nvComment": {
+              "threadKey": "thread-key",
+              "server": "https://public.nvcomment.nicovideo.jp",
+              "params": {
+                "targets": [
+                  {
+                    "id": "1173108780",
+                    "fork": "owner"
+                  },
+                  {
+                    "id": "1173108780",
+                    "fork": "main"
+                  },
+                  {
+                    "id": "1173108780",
+                    "fork": "easy"
+                  }
+                ],
+                "language": "ja-jp"
+              }
+            }
+          },
+          "media": {
+            "contents": {
+              "videos": [
+                {
+                  "id": "video-h264-360p",
+                  "isAvailable": true,
+                  "qualityLevel": 1,
+                  "label": "360p",
+                  "bitRate": 602592,
+                  "width": 320,
+                  "height": 240
+                }
+              ],
+              "audios": [
+                {
+                  "id": "audio-aac-128kbps",
+                  "isAvailable": true,
+                  "qualityLevel": 1,
+                  "bitRate": 104747,
+                  "samplingRate": 44100,
+                  "integratedLoudness": -6.5,
+                  "truePeak": 0.8,
+                  "loudnessCollection": [
+                    {
+                      "type": "video",
+                      "value": 0.3758374042884442
+                    }
+                  ],
+                  "label": {
+                    "quality": "標準音質",
+                    "bitrate": "128kbps"
+                  }
+                }
+              ]
+            },
+            "isStoryboardAvailable": false,
+            "accessRightKey": "fixture-access-right-key",
+            "hls": null,
+            "lowDataMode": {
+              "videoUpperLimit": 1,
+              "audioUpperLimit": 1
+            }
+          },
+          "player": {
+            "comment": {
+              "isDefaultInvisible": false
+            },
+            "initialPlayback": null,
+            "layerMode": 0
+          },
+          "video": {
+            "id": "sm9",
+            "contentType": "long",
+            "title": "新・豪血寺一族 -煩悩解放 - レッツゴー！陰陽師",
+            "description": "レッツゴー！陰陽師（フルコーラスバージョン）",
+            "supplements": [],
+            "count": {
+              "view": 23150693,
+              "comment": 5706794,
+              "mylist": 183296,
+              "like": 46684
+            },
+            "duration": 320,
+            "thumbnail": {
+              "normal": "https://nicovideo.cdn.nimg.jp/thumbnails/9/9",
+              "middle": null,
+              "large": null,
+              "player": "https://example.invalid/player.webp",
+              "ogp": "https://example.invalid/ogp.webp",
+              "short": null
+            },
+            "registeredAt": "2007-03-06T00:33:00+09:00",
+            "permission": {
+              "isPrivate": false,
+              "isDeleted": false,
+              "isAuthenticationRequired": false,
+              "isEmbedPlayerAllowed": true,
+              "isGiftAllowed": true,
+              "isCreatorSupportOnly": false,
+              "isNgForVocacolleApp": false,
+              "rating": {
+                "isAdult": false
+              }
+            },
+            "hasLyrics": false,
+            "isHighRiskVideo": false,
+            "isChannelVideo": false,
+            "isOwnedByViewer": false,
+            "showOwnerMenu": false,
+            "isLikedByViewer": false
+          },
+          "genre": {
+            "key": "none",
+            "label": "未設定",
+            "isImmoral": false,
+            "isDisabled": false,
+            "isNotSet": true
+          },
+          "tags": {
+            "items": [
+              {
+                "name": "陰陽師",
+                "isLocked": true
+              },
+              {
+                "name": "音楽",
+                "isLocked": true
+              }
+            ],
+            "hasR18Tag": false,
+            "isPublishedNicoscript": false,
+            "edit": {
+              "isEditable": false,
+              "uneditableReason": "NEED_LOGIN",
+              "editKey": null
+            }
+          },
+          "system": {
+            "serverTime": "2026-12-06T00:00:00+09:00",
+            "isStellaAlive": true,
+            "channelGtmContainerId": "GTM-K8M6VGZ"
+          },
+          "viewer": null,
+          "videoAds": null,
+          "videoLive": null,
+          "payment": {
+            "ppv": {
+              "isEnabled": false,
+              "showPromotion": false
+            },
+            "admission": {
+              "isEnabled": false,
+              "showPromotion": false
+            },
+            "continuationBenefit": {
+              "isEnabled": false,
+              "showPromotion": false
+            },
+            "premium": {
+              "isEnabled": false,
+              "showPromotion": false
+            },
+            "watchableUserType": "all",
+            "commentableUserType": "all",
+            "billingType": "free"
+          },
+          "metadata": {
+            "jsonLd": {
+              "owner": {
+                "id": "4",
+                "type": "user",
+                "name": "中の",
+                "description": "【実態に即してプロフを更新しました】\n今は主にゲーム系のお仕事をしています。",
+                "iconUrl": "https://img.nicoprofile.nimg.jp/usericon/defaults/blank.jpg"
+              },
+              "videoObject": {
+                "regionsAllowed": null,
+                "expiresAt": null
+              }
+            },
+            "gtm": {
+              "channel": null
+            }
+          },
+          "okReason": "PURELY"
+        }
+      },
+      "pcweb": {
+        "prebidAdSlotName": ""
+      }
+    }
+  }
+}
