@@ -14,4 +14,4 @@ client.login_with_browser_cookies("firefox")
 # If you already have a session token, use it directly.
 client.login_with_session("user_session_~~~~")
 
-print(client.get_user_session())
+print(f"Logged in: {client.logined}")

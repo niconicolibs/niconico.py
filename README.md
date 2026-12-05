@@ -20,7 +20,7 @@ niconico.py は、ニコニコ動画のコンテンツや情報を取得する�
 
 Python 3.11 以降が必要です。
 
-動画ダウンロード機能を利用する場合は、[FFmpeg](https://www.ffmpeg.org/) をインストールしてパスを通してください。
+動画ダウンロード機能を利用する場合は、TLS ホスト名検証に対応した [FFmpeg](https://www.ffmpeg.org/)（8.0 以降、または GnuTLS・libtls・Schannel・SecureTransport のいずれかを使うビルド） をインストールしてパスを通してください。
 
 ## Installation
 
@@ -47,6 +47,16 @@ CLI の使い方は次のコマンドで確認できます。
 ```bash
 niconico -h
 ```
+
+### セッションを使う CLI 認証（2.3.1 以降）
+
+セッショントークンをコマンドライン引数やシェル履歴に残さないため、2.3.1 では `--session TOKEN` を廃止しました。端末の非表示プロンプト（パイプ時は標準入力）から読み込むには、値を付けずに `--session-stdin` を指定します。
+
+```bash
+niconico download sm9 --session-stdin
+```
+
+自動実行では `NICONICO_USER_SESSION` 環境変数も利用できます。トークンの値をコマンドラインへ直接記述せず、CI のシークレットストアなどから環境変数へ設定してください。詳しい変更点は [CHANGELOG](CHANGELOG.md) を参照してください。
 
 ## Contributing
 

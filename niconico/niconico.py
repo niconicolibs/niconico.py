@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
+import threading
+import time
 import warnings
 from logging import Logger, getLogger
 from typing import TYPE_CHECKING, cast
-from urllib.parse import urlparse
 
 import requests
 
@@ -21,6 +23,8 @@ logger = getLogger("niconico.py")
 
 SESSION_COOKIE_NAME = "user_session"
 COOKIE_DOMAIN = "nicovideo.jp"
+SESSION_COOKIE_DOMAIN = f".{COOKIE_DOMAIN}"
+DEFAULT_REQUEST_TIMEOUT = (10.0, 60.0)
 SUPPORTED_BROWSERS = (
     "chrome",
     "firefox",
@@ -49,32 +53,40 @@ class NicoNico:
     def __init__(self) -> None:
         """Initialize the class."""
         self.logger = logger
+        self._session_lock = threading.RLock()
         self.session = requests.Session()
         self.logined = False
+        self.premium = False
         self.video = VideoClient(self)
         self.user = UserClient(self)
         self.channel = ChannelClient(self)
 
-    def get(self, url: str, *, headers: dict[str, str] | None = None) -> requests.Response:
+    def get(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float | tuple[float, float] | None = DEFAULT_REQUEST_TIMEOUT,
+    ) -> requests.Response:
         """Send a GET request to a URL.
 
         Args:
             url (str): The URL to send the request to.
             headers (dict[str, str] | None): Additional headers to send with the request.
+            timeout: Connect and read timeout. Pass None to disable it.
 
         Returns:
             requests.Response: The response object.
         """
-        parsed_url = urlparse(url)
         req_headers = {
             "User-Agent": "niconico.py",
             "X-Frontend-Id": "6",
             "X-Frontend-Version": "0",
-            "Host": parsed_url.netloc,
         }
         if headers is not None:
             req_headers.update(headers)
-        return self.session.get(url, headers=req_headers)
+        with self._session_lock:
+            return self.session.get(url, headers=req_headers, timeout=timeout)
 
     def post(
         self,
@@ -83,6 +95,7 @@ class NicoNico:
         data: dict[str, str] | str | bytes | None = None,
         json: object | None = None,
         headers: dict[str, str] | None = None,
+        timeout: float | tuple[float, float] | None = DEFAULT_REQUEST_TIMEOUT,
     ) -> requests.Response:
         """Send a POST request to a URL.
 
@@ -91,11 +104,11 @@ class NicoNico:
             data (dict[str, str] | str | bytes): The data to send with the request.
             json (object): The data to send with the request.
             headers (dict[str, str]): The headers to send with the request.
+            timeout: Connect and read timeout. Pass None to disable it.
 
         Returns:
             requests.Response: The response object.
         """
-        parsed_url = urlparse(url)
         req_headers = {
             "User-Agent": "niconico.py",
             "X-Frontend-Id": "6",
@@ -106,13 +119,13 @@ class NicoNico:
             "X-Requested-With": "XMLHttpRequest",
             "Origin": "https://www.nicovideo.jp",
             "Referer": "https://www.nicovideo.jp/",
-            "Host": parsed_url.netloc,
         }
         if headers is not None:
             req_headers.update(headers)
-        if json is None:
-            return self.session.post(url, headers=req_headers, data=data)
-        return self.session.post(url, headers=req_headers, json=json)
+        with self._session_lock:
+            if json is None:
+                return self.session.post(url, headers=req_headers, data=data, timeout=timeout)
+            return self.session.post(url, headers=req_headers, json=json, timeout=timeout)
 
     def put(
         self,
@@ -121,6 +134,7 @@ class NicoNico:
         data: dict[str, str] | str | bytes | None = None,
         json: object | None = None,
         headers: dict[str, str] | None = None,
+        timeout: float | tuple[float, float] | None = DEFAULT_REQUEST_TIMEOUT,
     ) -> requests.Response:
         """Send a PUT request to a URL.
 
@@ -129,11 +143,11 @@ class NicoNico:
             data (dict[str, str] | str | bytes): The data to send with the request.
             json (object): The JSON data to send with the request.
             headers (dict[str, str]): The headers to send with the request.
+            timeout: Connect and read timeout. Pass None to disable it.
 
         Returns:
             requests.Response: The response object.
         """
-        parsed_url = urlparse(url)
         req_headers = {
             "User-Agent": "niconico.py",
             "X-Frontend-Id": "6",
@@ -144,30 +158,31 @@ class NicoNico:
             "X-Requested-With": "XMLHttpRequest",
             "Origin": "https://www.nicovideo.jp",
             "Referer": "https://www.nicovideo.jp/",
-            "Host": parsed_url.netloc,
         }
         if headers is not None:
             req_headers.update(headers)
-        if json is None:
-            return self.session.put(url, headers=req_headers, data=data)
-        return self.session.put(url, headers=req_headers, json=json)
+        with self._session_lock:
+            if json is None:
+                return self.session.put(url, headers=req_headers, data=data, timeout=timeout)
+            return self.session.put(url, headers=req_headers, json=json, timeout=timeout)
 
     def delete(
         self,
         url: str,
         *,
         headers: dict[str, str] | None = None,
+        timeout: float | tuple[float, float] | None = DEFAULT_REQUEST_TIMEOUT,
     ) -> requests.Response:
         """Send a DELETE request to a URL.
 
         Args:
             url (str): The URL to send the request to.
             headers (dict[str, str]): The headers to send with the request.
+            timeout: Connect and read timeout. Pass None to disable it.
 
         Returns:
             requests.Response: The response object.
         """
-        parsed_url = urlparse(url)
         req_headers = {
             "User-Agent": "niconico.py",
             "X-Frontend-Id": "6",
@@ -178,11 +193,11 @@ class NicoNico:
             "X-Requested-With": "XMLHttpRequest",
             "Origin": "https://www.nicovideo.jp",
             "Referer": "https://www.nicovideo.jp/",
-            "Host": parsed_url.netloc,
         }
         if headers is not None:
             req_headers.update(headers)
-        return self.session.delete(url, headers=req_headers)
+        with self._session_lock:
+            return self.session.delete(url, headers=req_headers, timeout=timeout)
 
     def login_with_mail(self, mail: str, password: str, mfa: str | None = None) -> None:
         """Login to NicoNico with a mail and password.
@@ -216,8 +231,9 @@ class NicoNico:
 
         Signing in through the website is the only supported way to authenticate,
         because the login form is protected by a bot challenge. This reads the
-        ``user_session`` cookie held by a browser you are already signed in with,
-        so no credentials pass through this library.
+        ``user_session`` cookie held by a browser you are already signed in with.
+        The library does not handle your username, password, or MFA response; the
+        imported cookie is itself a sensitive bearer credential.
 
         Requires the optional ``browser`` extra::
 
@@ -231,15 +247,33 @@ class NicoNico:
             LoginFailureError: If the cookies could not be read, or no browser is
                 signed in to NicoNico.
         """
-        session = self._find_session_cookie(browser)
-        if session is None:
-            raise LoginFailureError(
-                message=(
-                    "No NicoNico session was found in the browser. Sign in at "
-                    "https://www.nicovideo.jp/ first, then try again."
-                ),
-            )
-        self.login_with_session(session)
+        if browser is not None:
+            session = self._find_session_cookie(browser)
+            if session is not None:
+                self.login_with_session(session)
+                return
+        else:
+            for name in SUPPORTED_BROWSERS:
+                try:
+                    cookies = self._load_browser_cookies(name)
+                except LoginFailureError as e:
+                    logger.debug("Skipping %s: %s", name, e)
+                    continue
+                session = self._extract_session_cookie(cookies)
+                if session is None:
+                    continue
+                try:
+                    self.login_with_session(session)
+                except LoginFailureError as e:
+                    logger.debug("Skipping invalid NicoNico session from %s: %s", name, e)
+                    continue
+                return
+        raise LoginFailureError(
+            message=(
+                "No valid NicoNico session was found in the browser. Sign in at "
+                "https://www.nicovideo.jp/ first, then try again."
+            ),
+        )
 
     @staticmethod
     def _find_session_cookie(browser: str | None) -> str | None:
@@ -285,13 +319,44 @@ class NicoNico:
 
     @staticmethod
     def _extract_session_cookie(cookies: Iterable[object]) -> str | None:
-        """Pick the session cookie out of a cookie jar."""
+        """Pick a valid canonical NicoNico session cookie out of a browser jar."""
+        candidates: list[tuple[float, str]] = []
+        now = time.time()
         for cookie in cookies:
             value = getattr(cookie, "value", None)
-            if getattr(cookie, "name", None) == SESSION_COOKIE_NAME and value:
-                return str(value)
-        return None
+            domain = str(getattr(cookie, "domain", "")).lower().lstrip(".")
+            path = getattr(cookie, "path", None)
+            secure = getattr(cookie, "secure", False)
+            is_secure = secure is True or (isinstance(secure, int) and secure == 1)
+            expires = getattr(cookie, "expires", None)
+            if (
+                getattr(cookie, "name", None) != SESSION_COOKIE_NAME
+                or not value
+                or domain != COOKIE_DOMAIN
+                or path != "/"
+                or not is_secure
+            ):
+                continue
+            try:
+                expiry = float("inf") if expires is None else float(expires)
+            except (TypeError, ValueError):
+                continue
+            if expiry <= now:
+                continue
+            candidates.append((expiry, str(value)))
+        if not candidates:
+            return None
+        return max(candidates, key=lambda candidate: (candidate[0], candidate[1]))[1]
 
+    def _clear_session_cookies(self) -> None:
+        """Remove every session cookie, including legacy domainless cookies."""
+        with self._session_lock:
+            for cookie in list(self.session.cookies):
+                name = getattr(cookie, "name", None)
+                if name == SESSION_COOKIE_NAME:
+                    domain = getattr(cookie, "domain", None)
+                    path = getattr(cookie, "path", None)
+                    self.session.cookies.clear(domain, path, name)
 
     def login_with_session(self, session: str) -> None:
         """Login to NicoNico with a session.
@@ -299,14 +364,31 @@ class NicoNico:
         Args:
             session (str): The session to login with.
         """
+        with self._session_lock:
+            self._login_with_session_locked(session)
+
+    def _login_with_session_locked(self, session: str) -> None:
+        """Validate and install a session while holding the shared session lock."""
         self.logined = False
+        self.premium = False
+        self._clear_session_cookies()
+        self.session.cookies.set(
+            SESSION_COOKIE_NAME,
+            session,
+            domain=SESSION_COOKIE_DOMAIN,
+            path="/",
+            secure=True,
+        )
 
-        self.session.cookies.set("user_session", session)
-
-        res = self.session.get("https://www.nicovideo.jp/")
+        try:
+            res = self.session.get("https://www.nicovideo.jp/", timeout=DEFAULT_REQUEST_TIMEOUT)
+            res.raise_for_status()
+        except requests.RequestException:
+            self._clear_session_cookies()
+            raise
 
         if res.url != "https://www.nicovideo.jp/":
-            self.session.cookies.clear("", "/", "user_session")
+            self._clear_session_cookies()
             raise LoginFailureError(message="Login failed")
 
         if res.headers.get("x-niconico-authflag") == "1":
@@ -314,7 +396,7 @@ class NicoNico:
         elif res.headers.get("x-niconico-authflag") == "3":
             self.premium = True
         else:
-            self.session.cookies.clear("", "/", "user_session")
+            self._clear_session_cookies()
             raise LoginFailureError(message="Login failed")
 
         self.logined = True
@@ -325,17 +407,44 @@ class NicoNico:
         Returns:
             str: The user session.
         """
-        return self.session.cookies.get("user_session")
+        with self._session_lock:
+            return self.session.cookies.get(
+                SESSION_COOKIE_NAME,
+                domain=SESSION_COOKIE_DOMAIN,
+                path="/",
+            )
 
     def logout(self) -> None:
         """Logout from NicoNico.
 
         Properly logs out by calling logout endpoint and clearing session data.
-        Updates authentication state to reflect logged out status.
+        Updates authentication state to reflect logged out status. If remote revocation
+        fails, the request exception is propagated and local authentication is retained
+        so the caller can retry or explicitly discard the client.
         """
+        with self._session_lock:
+            self._logout_locked()
+
+    def _logout_locked(self) -> None:
+        """Revoke authentication while holding the shared session lock."""
         if self.logined:
-            self.session.get("https://account.nicovideo.jp/logout")
-            self.session.cookies.clear("", "/", "user_session")
+            original_session_cookies = [
+                copy.copy(cookie)
+                for cookie in self.session.cookies
+                if getattr(cookie, "name", None) == SESSION_COOKIE_NAME
+            ]
+            try:
+                response = self.session.get(
+                    "https://account.nicovideo.jp/logout",
+                    timeout=DEFAULT_REQUEST_TIMEOUT,
+                )
+                response.raise_for_status()
+            except requests.RequestException:
+                self._clear_session_cookies()
+                for cookie in original_session_cookies:
+                    self.session.cookies.set_cookie(cookie)
+                raise
+            self._clear_session_cookies()
             self.logined = False
             self.premium = False
             self.logger.debug("Logged out from NicoNico")

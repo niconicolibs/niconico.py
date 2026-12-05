@@ -20,7 +20,7 @@ It supports video downloads, metadata retrieval, comment retrieval, and more.
 
 Python 3.11 or later is required.
 
-To use the video download function, install [FFmpeg](https://www.ffmpeg.org/) and make it available on your PATH.
+To download videos, install [FFmpeg](https://www.ffmpeg.org/) with TLS hostname verification support (8.0 or later, or a build using GnuTLS, libtls, Schannel, or SecureTransport) and make it available on your PATH.
 
 ## Installation
 
@@ -47,6 +47,16 @@ Use the following command to see CLI usage.
 ```bash
 niconico -h
 ```
+
+### CLI session authentication (2.3.1 and later)
+
+Version 2.3.1 removes `--session TOKEN` so session tokens do not remain in process arguments or shell history. Pass `--session-stdin` without a value to read the token from a hidden terminal prompt (or standard input when piped).
+
+```bash
+niconico download sm9 --session-stdin
+```
+
+Automation may instead provide `NICONICO_USER_SESSION`. Populate it from a CI secret store or another secure source rather than writing the token directly on a command line. See the [changelog](CHANGELOG.md) for migration details.
 
 ## Contributing
 

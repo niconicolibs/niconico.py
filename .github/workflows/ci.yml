@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Detect live test changes
         id: filter
         shell: bash
@@ -77,51 +78,70 @@ jobs:
 
   test:
     if: github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version:
-          - "3.11"
-          - "3.12"
-          - "3.13"
-          - "3.14"
+        include:
+          - name: "3.11"
+            os: ubuntu-latest
+            python-version: "3.11"
+          - name: "3.12"
+            os: ubuntu-latest
+            python-version: "3.12"
+          - name: "3.13"
+            os: ubuntu-latest
+            python-version: "3.13"
+          - name: "3.14"
+            os: ubuntu-latest
+            python-version: "3.14"
+          - name: "macos-latest, 3.14"
+            os: macos-latest
+            python-version: "3.14"
+          - name: "windows-latest, 3.14"
+            os: windows-latest
+            python-version: "3.14"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.5"
+          version: "0.13.13"
       - name: Install dependencies
-        run: uv sync --locked --group dev
+        run: uv sync --locked --group dev --no-install-project
       - name: Run tests
-        run: uv run pytest
+        run: uv run --no-sync pytest
 
   quality:
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.5"
+          version: "0.13.13"
       - name: Install dependencies
-        run: uv sync --locked --group dev
+        run: uv sync --locked --group dev --group build --no-install-project
       - name: Ruff
-        run: uv run ruff check .
+        run: uv run --no-sync ruff check .
       - name: Pyright
-        run: uv run pyright
+        run: uv run --no-sync pyright
       - name: Build
-        run: uv build
+        run: uv build --no-build-isolation
 
   live:
     needs: changes
-    if: github.actor != 'dependabot[bot]' && needs.changes.outputs.live == 'true'
+    if: github.actor != 'dependabot[bot]' && github.event_name != 'pull_request' && needs.changes.outputs.live == 'true'
     runs-on: ubuntu-latest
     concurrency:
       group: live-${{ github.repository }}
@@ -131,24 +151,26 @@ jobs:
       NICONICO_MUTATION_START_COOLDOWN_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.mutating_live_tests && '300' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.5"
+          version: "0.13.13"
       - name: Install FFmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Verify FFmpeg TLS backend
+        run: ffmpeg -version | grep -E -- "--enable-(gnutls|libtls)"
       - name: Install dependencies
-        run: uv sync --locked --group dev
+        run: uv sync --locked --group dev --no-install-project
       - name: Wait before live mutation tests
         if: env.NICONICO_MUTATION_START_COOLDOWN_SECONDS != '0'
         run: sleep "$NICONICO_MUTATION_START_COOLDOWN_SECONDS"
       - name: Run live tests
-        run: uv run pytest tests/integration -m live
+        run: uv run --no-sync pytest tests/integration -m live
         env:
           NICONICO_LIVE_TESTS: "1"
           NICONICO_MUTATING_LIVE_TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.mutating_live_tests && '1' || '0' }}
-          NICONICO_TEST_EMAIL: ${{ secrets.NICONICO_TEST_EMAIL }}
-          NICONICO_TEST_PASSWORD: ${{ secrets.NICONICO_TEST_PASSWORD }}
           NICONICO_USER_SESSION: ${{ secrets.NICONICO_USER_SESSION }}
