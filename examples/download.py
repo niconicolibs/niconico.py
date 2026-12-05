@@ -4,7 +4,7 @@ import logging
 
 from niconico import NicoNico
 
-logging.basicConfig(level=logging.DEBUG, format="%(message)s")
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 client = NicoNico()
 

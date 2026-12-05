@@ -145,4 +145,15 @@ label = next(iter(outputs))
 client.video.watch.download_video(watch_data, label)
 ```
 
-動画ダウンロードには FFmpeg が必要です。
+`output_path` では `%(id)s`、`%(title)s`、`%(owner)s`、`%(owner_id)s`、`%(timestamp)s`、`%(ext)s` を置換できます。安全に無害化したメタデータを再変形しないよう、置換はこの `%(field)s` 形式だけを使用してください。リテラルの `%` は `%%` と記述します。幅、精度、ほかの変換指定は拒否されます。
+
+動画ダウンロードには、TLS ホスト名検証に対応した FFmpeg（8.0 以降、または GnuTLS・libtls・Schannel・SecureTransport のいずれかを使うビルド）が必要です。処理時間を制限する場合は、`ffmpeg_timeout`（秒）を指定できます。
+
+```python
+client.video.watch.download_video(watch_data, label, ffmpeg_timeout=3600)
+```
+
+!!! warning "出力先とローカルプロセスの信頼境界"
+    ダウンロード先には、自分が所有し、他ユーザーが書き込めないディレクトリを指定してください。ライブラリはメタデータ由来のファイル名を無害化し、非公開の一時ディレクトリと上書きしない配置を使用しますが、攻撃者が管理する親ディレクトリやシンボリックリンクを完全なセキュリティ境界にはできません。
+
+    FFmpeg の仕様上、署名付き HLS URL とダウンロード用 Cookie は子プロセスの引数として渡されます。Cookie は `nicovideo.jp` にスコープされ、子プロセスのログと環境変数から認証情報を除外していますが、同じ OS ユーザーとして動作する別プロセスから引数を読み取られない、信頼できる環境で実行してください。
