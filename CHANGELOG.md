@@ -14,6 +14,7 @@
 
 ### Compatibility and migration
 
+- Send the required `nvpcClientVersion=1` parameter when requesting watch data, restoring compatibility with the current Niconico watch endpoint.
 - **CLI authentication:** `-s/--session TOKEN` has been removed because it exposes the token through process arguments and shell history. Use `--session-stdin` without a value (hidden prompt on a terminal, one line from piped stdin), or provide `NICONICO_USER_SESSION` from a secret store.
 - **FFmpeg:** video downloads require FFmpeg 8 or later, or an older build using GnuTLS, libtls, Schannel, or SecureTransport. OpenSSL-based FFmpeg 4–7 lacks hostname verification, while mbedTLS builds cannot establish the required trust validation without an explicit CA file; both are rejected.
 - **Logout:** a failed remote logout now raises the Requests exception and retains local authentication, allowing callers to retry revocation. A successful logout still clears local state.
