@@ -626,7 +626,7 @@ T = TypeVar("T")
 class WatchAPIResponse(BaseModel, Generic[T]):
     """Data model of the watch API response.
 
-    ref: https://www.nicovideo.jp/watch/<video_id>?responseType=json
+    ref: https://www.nicovideo.jp/watch/<video_id>?responseType=json&nvpcClientVersion=1
     """
 
     meta: WatchAPIMeta

@@ -586,7 +586,10 @@ class VideoWatchClient(BaseClient):
         Returns:
             WatchData | WatchResponseError: The watch data of the video if successful, WatchResponseError
         """
-        res = self.niconico.get(f"https://www.nicovideo.jp/watch/{video_id}?responseType=json")
+        res = self.niconico.get(
+            f"https://www.nicovideo.jp/watch/{video_id}"
+            "?responseType=json&nvpcClientVersion=1",
+        )
         if res.status_code == requests.codes.ok:
             res_cls_data = WatchAPIResponse[WatchAPIData](**res.json())
             return res_cls_data.data.response
