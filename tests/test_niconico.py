@@ -39,9 +39,22 @@ class DummySession:
         data: object | None = None,
         json: object | None = None,
         timeout: float | tuple[float, float] | None = None,
+        allow_redirects: bool = True,
     ) -> object:
         """Capture a POST request."""
-        self.calls.append(("POST", url, {"headers": headers, "data": data, "json": json, "timeout": timeout}))
+        self.calls.append(
+            (
+                "POST",
+                url,
+                {
+                    "headers": headers,
+                    "data": data,
+                    "json": json,
+                    "timeout": timeout,
+                    "allow_redirects": allow_redirects,
+                },
+            ),
+        )
         return object()
 
     def put(
@@ -100,7 +113,31 @@ def test_post_sends_json_when_provided() -> None:
     assert method == "POST"
     assert kwargs["json"] == payload
     assert kwargs["data"] is None
+    assert kwargs["allow_redirects"] is True
     assert kwargs["headers"]["X-Niconico-Language"] == "ja-jp"
+
+
+def test_post_can_disable_redirects_for_json_and_data() -> None:
+    """Sensitive POST callers can prevent Requests from replaying either body type."""
+    client = NicoNico()
+    session = DummySession()
+    client.session = session  # type: ignore[assignment]
+
+    client.post(
+        "https://nvapi.nicovideo.jp/v4/watch/lazy/sm9",
+        json={"keyToken": "fixture-token"},
+        allow_redirects=False,
+    )
+    client.post(
+        "https://public.nvcomment.nicovideo.jp/v1/threads",
+        data="fixture-thread-key",
+        allow_redirects=False,
+    )
+
+    assert [call[0] for call in session.calls] == ["POST", "POST"]
+    assert session.calls[0][2]["json"] == {"keyToken": "fixture-token"}
+    assert session.calls[1][2]["data"] == "fixture-thread-key"
+    assert all(call[2]["allow_redirects"] is False for call in session.calls)
 
 
 def test_put_sends_form_data_when_json_is_absent() -> None:

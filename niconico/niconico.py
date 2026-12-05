@@ -96,6 +96,7 @@ class NicoNico:
         json: object | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | tuple[float, float] | None = DEFAULT_REQUEST_TIMEOUT,
+        allow_redirects: bool = True,
     ) -> requests.Response:
         """Send a POST request to a URL.
 
@@ -105,6 +106,7 @@ class NicoNico:
             json (object): The data to send with the request.
             headers (dict[str, str]): The headers to send with the request.
             timeout: Connect and read timeout. Pass None to disable it.
+            allow_redirects: Whether to follow HTTP redirects.
 
         Returns:
             requests.Response: The response object.
@@ -124,8 +126,20 @@ class NicoNico:
             req_headers.update(headers)
         with self._session_lock:
             if json is None:
-                return self.session.post(url, headers=req_headers, data=data, timeout=timeout)
-            return self.session.post(url, headers=req_headers, json=json, timeout=timeout)
+                return self.session.post(
+                    url,
+                    headers=req_headers,
+                    data=data,
+                    timeout=timeout,
+                    allow_redirects=allow_redirects,
+                )
+            return self.session.post(
+                url,
+                headers=req_headers,
+                json=json,
+                timeout=timeout,
+                allow_redirects=allow_redirects,
+            )
 
     def put(
         self,
